@@ -1,0 +1,625 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>AACツール 最終統合版 (スクロール保証)</title>
+    <style>
+        /* ====================================
+           基本レイアウト
+           ==================================== */
+        body, html {
+            margin: 0;
+            padding: 0;
+            height: 100vh; 
+            font-family: 'Hiragino Sans', 'Meiryo', sans-serif;
+            display: flex;
+            flex-direction: column;
+            background-color: #f4f4f4;
+            overflow: hidden; /* ★重要★ body全体のスクロールは禁止し、内側のエリアのみスクロールさせる */
+        }
+
+        /* ====================================
+           1. トップバー (縦画面対応の折り返し)
+           ==================================== */
+        #top-bar {
+            flex-shrink: 0;
+            padding: 10px 15px;
+            background-color: #e0e0e0;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            display: flex;
+            flex-direction: column; 
+            gap: 8px; 
+        }
+        
+        /* 入力と基本操作の行 */
+        #input-row {
+            display: flex;
+            align-items: center;
+            width: 100%;
+            gap: 8px;
+        }
+
+        /* 編集/ヘルプボタンの行 */
+        #utility-row {
+            display: flex;
+            justify-content: flex-end; 
+            width: 100%;
+            gap: 8px;
+        }
+
+        #phrase-input {
+            flex-grow: 1;
+            padding: 10px;
+            font-size: 1.2em;
+            border: 2px solid #ccc;
+            border-radius: 8px;
+            box-sizing: border-box;
+            resize: none; 
+            height: 45px; 
+        }
+
+        #speak-button, #register-button, #edit-mode-button, #add-image-button, #help-button {
+            padding: 8px 12px; 
+            font-size: 1.1em; 
+            font-weight: bold;
+            color: white;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: background-color 0.1s;
+            flex-shrink: 0; 
+        }
+
+        #speak-button { background-color: #4CAF50; }
+        #speak-button:active { background-color: #388E3C; }
+
+        #register-button { background-color: #2196F3; }
+        #register-button:active { background-color: #1976D2; }
+        
+        #edit-mode-button {
+            background-color: #FFC107; 
+            color: black;
+        }
+        #edit-mode-button.active {
+            background-color: #FBC02D; 
+        }
+        #edit-mode-button:active { background-color: #FBC02D; }
+
+        #add-image-button {
+            background-color: #9C27B0; 
+        }
+        #add-image-button:active { background-color: #7B1FA2; }
+        
+        #help-button {
+            background-color: #607D8B; 
+            color: white;
+        }
+        #help-button:active { background-color: #455A64; }
+
+
+        /* ====================================
+           2. カスタムフレーズエリア (スクロール領域)
+           ==================================== */
+        #custom-phrases-area {
+            flex-grow: 1; /* ★重要★ 親要素（body）の残りのスペースを全て占有する */
+            padding: 15px;
+            overflow-y: auto; /* ★重要★ 領域が溢れたら縦スクロールを有効にする */
+            display: flex;
+            flex-wrap: wrap; 
+            gap: 15px; 
+            align-content: flex-start; /* コンテンツを上から詰めて表示 */
+        }
+        
+        .custom-button {
+            position: relative; 
+            padding: 15px; 
+            font-size: 2.2em; 
+            font-weight: bold;
+            color: black;
+            background-color: #FFEB3B; 
+            border-radius: 15px;
+            box-shadow: 0 3px 6px rgba(0, 0, 0, 0.15);
+            cursor: pointer;
+            user-select: none;
+            flex-basis: calc(50% - 10px); 
+            box-sizing: border-box;
+            text-align: center;
+            line-height: 1.2;
+            transition: filter 0.1s;
+            display: flex; 
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 180px; 
+        }
+        
+        .custom-button:active {
+            filter: brightness(90%); 
+        }
+
+        .custom-button img {
+            max-width: 80%; 
+            max-height: 150px; 
+            border-radius: 5px;
+            margin-bottom: 8px; 
+            object-fit: contain; 
+        }
+
+        .delete-icon {
+            position: absolute;
+            top: 5px;
+            right: 5px;
+            background-color: #F44336; 
+            color: white;
+            border-radius: 50%;
+            width: 28px;
+            height: 28px;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.2em;
+            font-weight: bold;
+            cursor: pointer;
+            z-index: 10; 
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+        }
+
+        #image-upload-input {
+            display: none;
+        }
+
+        /* ====================================
+           3. モーダル共通スタイル
+           ==================================== */
+        .modal {
+            display: none; 
+            position: fixed;
+            z-index: 1000;
+            left: 0;
+            top: 0;
+            width: 100%;
+            height: 100%;
+            overflow: auto;
+            background-color: rgba(0,0,0,0.5); 
+            justify-content: center;
+            align-items: center;
+        }
+
+        .modal-content {
+            background-color: #fefefe;
+            padding: 20px;
+            border: 1px solid #888;
+            border-radius: 10px;
+            width: 80%;
+            max-width: 400px;
+            box-shadow: 0 4px 8px 0 rgba(0,0,0,0.2),0 6px 20px 0 rgba(0,0,0,0.19);
+            text-align: center;
+        }
+        
+        /* ====================================
+           4. ヘルプモーダル個別スタイル
+           ==================================== */
+        #help-modal {
+            z-index: 2000; 
+        }
+        
+        #help-modal-content {
+            background-color: #fefefe;
+            padding: 30px;
+            border-radius: 10px;
+            width: 90%;
+            max-width: 600px;
+            max-height: 80vh;
+            overflow-y: auto;
+            box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+            text-align: left; 
+        }
+
+        #help-modal-content h2 {
+            border-bottom: 2px solid #ccc;
+            padding-bottom: 5px;
+        }
+        
+        #help-modal-content li {
+            margin-bottom: 8px;
+        }
+
+        .close-button {
+            color: #aaa;
+            float: right;
+            font-size: 28px;
+            font-weight: bold;
+        }
+
+        .close-button:hover,
+        .close-button:focus {
+            color: #000;
+            text-decoration: none;
+            cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="top-bar">
+        <div id="input-row">
+            <input type="text" id="phrase-input" placeholder="文字を入力">
+            <button id="speak-button">話す</button>
+            <button id="register-button">登録</button>
+        </div>
+
+        <div id="utility-row">
+            <button id="edit-mode-button">編集</button>
+            <button id="add-image-button" style="display: none;">画像ボタン追加</button>
+            <input type="file" id="image-upload-input" accept="image/*">
+            <button id="help-button">ヘルプ</button>
+        </div>
+    </div>
+    
+    <div id="custom-phrases-area">
+    </div>
+
+    
+    <div id="image-modal" class="modal">
+        <div class="modal-content">
+            <h3>画像ボタンの登録</h3>
+            <img id="modal-image-preview" src="" alt="画像プレビュー" style="display: none;">
+            <input type="text" id="modal-text-input" placeholder="画像と関連付ける文字を入力">
+            <div class="modal-buttons">
+                <button id="modal-save-button">保存</button>
+                <button id="modal-cancel-button">キャンセル</button>
+            </div>
+        </div>
+    </div>
+    
+    <div id="help-modal" class="modal">
+        <div id="help-modal-content">
+            <span class="close-button" id="help-close-button">&times;</span>
+            <h2>📢 拡大支援ツール 操作説明</h2>
+            
+            <hr>
+
+            <h3>1. 基本操作 (通常モード)</h3>
+            <ul>
+                <li><strong>読み上げ:</strong> 画面上部の入力欄に文字を入力し、「**話す**」ボタンを押すか、カスタムボタンを**短くタップ**します。</li>
+                <li><strong>カスタムボタン登録:</strong> 入力欄に文字を入力し、「**登録**」ボタンを押すと、画面下に追加されます。</li>
+                <li><strong>カスタムボタン削除:</strong> 登録されたボタンを**1秒間長押し（長タッチ）**すると、削除確認が表示されます。</li>
+            </ul>
+            
+            <hr>
+
+            <h3>2. 編集モード操作</h3>
+            <p>画面右上の「**編集**」ボタンを押すと、以下の操作が可能になります。</p>
+            <ul>
+                <li><strong>削除:</strong> 各ボタンの右上に表示される「**❌**」アイコンをタップすると、即座に削除されます。</li>
+                <li><strong>画像ボタン追加:</strong> 「**画像ボタン追加**」を押して、画像ファイルを選択し、関連付けるテキストを登録できます。</li>
+                <li><strong>終了:</strong> 「**編集終了**」ボタンを押すと通常モードに戻ります。</li>
+            </ul>
+        </div>
+    </div>
+
+
+    <script>
+        const phraseInput = document.getElementById('phrase-input');
+        const speakButton = document.getElementById('speak-button');
+        const registerButton = document.getElementById('register-button');
+        const editModeButton = document.getElementById('edit-mode-button');
+        const addImageButton = document.getElementById('add-image-button');
+        const imageUploadInput = document.getElementById('image-upload-input');
+        const customPhrasesArea = document.getElementById('custom-phrases-area');
+        
+        const imageModal = document.getElementById('image-modal');
+        const modalImagePreview = document.getElementById('modal-image-preview');
+        const modalTextInput = document.getElementById('modal-text-input');
+        const modalSaveButton = document.getElementById('modal-save-button');
+        const modalCancelButton = document.getElementById('modal-cancel-button');
+        
+        const helpButton = document.getElementById('help-button');
+        const helpModal = document.getElementById('help-modal');
+        const helpCloseButton = document.getElementById('help-close-button');
+
+
+        const STORAGE_KEY = 'aacButtons'; 
+        let isSpeaking = false; 
+        let isEditMode = false; 
+        let currentImageBase64 = null; 
+
+        // ------------------------------------
+        // 1. 音声読み上げ機能 (低遅延対応)
+        // ------------------------------------
+
+        function speak(text) {
+            if (!('speechSynthesis' in window) || text.trim() === '') {
+                return;
+            }
+
+            if (isSpeaking) {
+                window.speechSynthesis.cancel();
+            }
+            
+            const utterance = new SpeechSynthesisUtterance(text);
+            
+            utterance.lang = 'ja-JP';         
+            utterance.rate = 1.0;             
+            utterance.pitch = 1.0;            
+            
+            utterance.onstart = () => {
+                isSpeaking = true;
+                speakButton.textContent = '読み上げ中...';
+                speakButton.disabled = true;
+            };
+
+            utterance.onend = () => {
+                isSpeaking = false;
+                speakButton.textContent = '話す';
+                speakButton.disabled = false;
+            };
+
+            if (text.trim() !== '') {
+                window.speechSynthesis.speak(utterance);
+            }
+        }
+
+        // ------------------------------------
+        // 2. ボタン管理機能 (テキスト/画像)
+        // ------------------------------------
+
+        function saveButtons() {
+            const buttonsData = [];
+            document.querySelectorAll('.custom-button').forEach(buttonElement => {
+                const text = buttonElement.dataset.text; 
+                const image = buttonElement.dataset.image; 
+
+                buttonsData.push({ text: text, image: image || null }); 
+            });
+            localStorage.setItem(STORAGE_KEY, JSON.stringify(buttonsData));
+        }
+
+        function addButton(buttonData) {
+            if (buttonData.text.trim() === '' && !buttonData.image) return; 
+
+            const newButton = document.createElement('div');
+            newButton.className = 'custom-button';
+            newButton.dataset.text = buttonData.text; 
+            if (buttonData.image) {
+                newButton.dataset.image = buttonData.image; 
+                const imgElement = document.createElement('img');
+                imgElement.src = buttonData.image;
+                newButton.appendChild(imgElement);
+            }
+            const textSpan = document.createElement('span');
+            textSpan.textContent = buttonData.text;
+            newButton.appendChild(textSpan);
+            
+            let pressTimer;
+            const LONG_PRESS_DURATION = 1000;
+
+            newButton.addEventListener('touchstart', (e) => {
+                const target = e.target.closest('.delete-icon');
+                if(isEditMode && target) {
+                    e.preventDefault(); 
+                    handleDeleteButton(newButton, buttonData.text);
+                    return;
+                }
+                
+                e.preventDefault();
+                
+                pressTimer = setTimeout(() => {
+                    if (!isEditMode && confirm(`「${buttonData.text}」を削除しますか？`)) { 
+                        handleDeleteButton(newButton, buttonData.text);
+                    }
+                    pressTimer = null;
+                }, LONG_PRESS_DURATION);
+                
+                newButton.lastTouchTime = e.timeStamp;
+            }, { passive: false });
+
+            newButton.addEventListener('touchend', (e) => {
+                const touchDuration = e.timeStamp - newButton.lastTouchTime;
+
+                if (pressTimer) {
+                    clearTimeout(pressTimer); 
+                    pressTimer = null;
+                }
+                
+                if (!isEditMode && touchDuration < LONG_PRESS_DURATION) {
+                    speak(buttonData.text);
+                }
+            });
+
+            newButton.addEventListener('click', (e) => {
+                if (!isEditMode) { 
+                    speak(buttonData.text);
+                }
+            });
+
+            newButton.addEventListener('contextmenu', (e) => {
+                e.preventDefault(); 
+                handleDeleteButton(newButton, buttonData.text);
+            });
+
+            customPhrasesArea.appendChild(newButton);
+
+            if (isEditMode) {
+                addDeleteIcon(newButton, buttonData.text);
+            }
+        }
+
+        function handleDeleteButton(buttonElement, textContent) {
+            if (confirm(`「${textContent || 'このボタン'}」を削除しますか？`)) {
+                buttonElement.remove();
+                saveButtons();
+            }
+        }
+
+
+        function addDeleteIcon(buttonElement, textContent) {
+            if (buttonElement.querySelector('.delete-icon')) {
+                return;
+            }
+            const deleteIcon = document.createElement('div');
+            deleteIcon.className = 'delete-icon';
+            deleteIcon.textContent = '❌';
+            deleteIcon.addEventListener('click', (e) => {
+                e.stopPropagation(); 
+                handleDeleteButton(buttonElement, textContent);
+            });
+            buttonElement.appendChild(deleteIcon);
+        }
+
+        function removeDeleteIcon(buttonElement) {
+            const deleteIcon = buttonElement.querySelector('.delete-icon');
+            if (deleteIcon) {
+                deleteIcon.remove();
+            }
+        }
+
+
+        function loadButtons() {
+            const savedData = localStorage.getItem(STORAGE_KEY);
+            if (savedData) {
+                try {
+                    const buttonsData = JSON.parse(savedData);
+                    buttonsData.forEach(data => {
+                        addButton(data);
+                    });
+                } catch (e) {
+                    console.error("保存データの解析エラー:", e);
+                }
+            }
+        }
+
+        // ------------------------------------
+        // 3. 編集モード切り替え機能
+        // ------------------------------------
+
+        function toggleEditMode() {
+            isEditMode = !isEditMode;
+            editModeButton.classList.toggle('active', isEditMode);
+            editModeButton.textContent = isEditMode ? '編集終了' : '編集';
+            addImageButton.style.display = isEditMode ? 'block' : 'none'; 
+
+            document.querySelectorAll('.custom-button').forEach(buttonElement => {
+                const text = buttonElement.dataset.text;
+                if (isEditMode) {
+                    addDeleteIcon(buttonElement, text);
+                } else {
+                    removeDeleteIcon(buttonElement);
+                }
+            });
+        }
+
+
+        // ------------------------------------
+        // 4. 画像アップロードとモーダル機能
+        // ------------------------------------
+
+        imageUploadInput.addEventListener('change', (e) => {
+            const file = e.target.files[0];
+            if (file && file.type.startsWith('image/')) {
+                const reader = new FileReader();
+                reader.onload = (event) => {
+                    currentImageBase64 = event.target.result; 
+                    modalImagePreview.src = currentImageBase64;
+                    modalImagePreview.style.display = 'block';
+                    
+                    imageModal.style.display = 'flex';
+                    modalTextInput.value = ''; 
+                    modalTextInput.focus();
+                };
+                reader.readAsDataURL(file); 
+            } else {
+                alert('画像ファイルを選択してください。');
+                currentImageBase64 = null;
+            }
+            e.target.value = ''; 
+        });
+
+        addImageButton.addEventListener('click', () => {
+            imageUploadInput.click();
+        });
+
+        modalSaveButton.addEventListener('click', () => {
+            const buttonText = modalTextInput.value.trim();
+            if (buttonText || currentImageBase64) { 
+                const newButtonData = {
+                    text: buttonText,
+                    image: currentImageBase64
+                };
+                addButton(newButtonData);
+                saveButtons();
+                imageModal.style.display = 'none'; 
+                currentImageBase64 = null; 
+                modalImagePreview.style.display = 'none';
+            } else {
+                alert('表示するテキストか画像を登録してください。');
+            }
+        });
+
+        modalCancelButton.addEventListener('click', () => {
+            imageModal.style.display = 'none';
+            currentImageBase64 = null; 
+            modalImagePreview.style.display = 'none';
+        });
+        
+        // ------------------------------------
+        // 5. ヘルプ機能
+        // ------------------------------------
+
+        helpButton.addEventListener('click', () => {
+            helpModal.style.display = 'flex';
+        });
+
+        helpCloseButton.addEventListener('click', () => {
+            helpModal.style.display = 'none';
+        });
+
+        window.addEventListener('click', (event) => {
+            if (event.target === imageModal) {
+                imageModal.style.display = 'none';
+                currentImageBase64 = null; 
+                modalImagePreview.style.display = 'none';
+            }
+            if (event.target === helpModal) {
+                helpModal.style.display = 'none';
+            }
+        });
+
+
+        // ------------------------------------
+        // 6. 初期設定とイベントリスナー
+        // ------------------------------------
+
+        speakButton.addEventListener('click', () => {
+            const textToSpeak = phraseInput.value;
+            speak(textToSpeak);
+        });
+
+        registerButton.addEventListener('click', () => {
+            const newPhrase = phraseInput.value.trim();
+            if (newPhrase) {
+                let exists = Array.from(document.querySelectorAll('.custom-button'))
+                                 .some(button => button.dataset.text === newPhrase && !button.dataset.image); 
+
+                if (!exists) {
+                    addButton({ text: newPhrase, image: null });
+                    saveButtons(); 
+                }
+                phraseInput.value = ''; 
+            }
+        });
+
+        editModeButton.addEventListener('click', toggleEditMode);
+
+        document.addEventListener('touchstart', (e) => {
+            if (e.touches.length > 1) {
+                e.preventDefault();
+            }
+        }, { passive: false });
+        
+        loadButtons();
+        
+    </script>
+</body>
+</html>
